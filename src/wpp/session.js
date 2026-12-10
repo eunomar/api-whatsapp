@@ -389,6 +389,11 @@ class WhatsAppSession {
       timeout: Math.max(wa.connectTimeoutMs, 60_000),
     };
 
+    // Diagnóstico: mostra a saída crua do Chrome no log quando a inicialização falha.
+    if (wa.debugBrowser) {
+      puppeteerOptions.dumpio = true;
+    }
+
     if (wa.chromePath) {
       puppeteerOptions.executablePath = wa.chromePath;
     }
