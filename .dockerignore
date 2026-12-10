@@ -1,0 +1,16 @@
+node_modules
+tokens
+tokens-test
+.env
+.env.local
+.npm-cache
+.deploy
+.deploy-tools
+docs
+test
+README.md
+*.md
+.git
+.gitignore
+qr-page.png
+npm-debug.log*

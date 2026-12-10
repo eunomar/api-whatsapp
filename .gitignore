@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.local
+tokens/
+*.qr.png
+.npm-cache/
+.puppeteer/
+.deploy/
+.deploy-tools/
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+tokens-test/
