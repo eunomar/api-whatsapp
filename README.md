@@ -112,7 +112,7 @@ systemctl status api-whatsapp
 curl http://127.0.0.1:3200/health
 ```
 
-![Página do QR Code rodando na VPS](docs/vps-qr.png)
+![Página do QR Code](docs/qr-page.png)
 
 Para atualizar depois de um novo upload: `systemctl restart api-whatsapp`.
 
