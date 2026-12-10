@@ -305,7 +305,7 @@ Todas as variáveis são opcionais; os valores abaixo são os padrões.
 | `CHROME_PATH` | *(vazio)* | Caminho do `chrome.exe`, se não estiver no local padrão |
 | `WA_VERSION` | *(vazio)* | Força uma versão do WhatsApp Web |
 | `LOG_QR` | `true` | Mostra o QR em ASCII no terminal |
-| `INSECURE_CHROMIUM_ARGS` | `false` | Adiciona `--no-sandbox` (necessário em Docker) |
+| `INSECURE_CHROMIUM_ARGS` | `false` | Adiciona `--no-sandbox` (necessário em Docker). Aplicado **automaticamente** quando roda como root |
 | `DEFAULT_COUNTRY_CODE` | `55` | DDI aplicado a números com 10/11 dígitos |
 | `CONNECT_TIMEOUT_MS` | `45000` | Tempo máximo aguardando a conexão |
 | `SEND_TIMEOUT_MS` | `30000` | Tempo máximo de um envio |
@@ -396,18 +396,19 @@ Invoke-RestMethod -Uri "http://localhost:3000/api/messages/send" -Method Post `
 No `cmd.exe`, rode `chcp 65001` antes. Em PowerShell 5.1, JSON inline no `curl.exe` perde as aspas duplas — use arquivo ou `Invoke-RestMethod`.
 
 **Chrome não abre em container/Railway: `Failed to launch the browser process: Code: 1`**
-O log de inicialização agora mostra o ambiente. Procure estas linhas:
+Causa mais comum: rodar como **root** sem `--no-sandbox` (o Chrome sai com código 1). Desde a versão atual isso é detectado e aplicado automaticamente quando o processo roda como root no Linux. O log de inicialização mostra o ambiente:
 
 ```
 INFO  Limite de memória do container: 512 MB
 WARN  Memória baixa (512 MB)...
 INFO  Chrome detectado em "/usr/bin/google-chrome": Google Chrome 159...
+INFO  Executando como root: adicionando --no-sandbox ao Chrome (obrigatório em container).
 ```
 
 - Se **não** aparecer `Chrome detectado`, a imagem não tem Chrome — o build provavelmente não usou o `Dockerfile` (confira *Builder = Dockerfile* e a raiz do projeto).
 - Se aparecer `Limite de memória: 512 MB`, é falta de RAM: o Chrome morre no login. Use **≥ 1 GB**.
 - Se o volume `/app/tokens` estiver montado sem permissão de escrita, o Chrome também falha — verifique o dono do diretório.
-- Para ver o erro cru do navegador, suba com `DEBUG_BROWSER=true` (repasta o stderr do Chrome no log).
+- Para ver o erro cru do navegador, suba com `DEBUG_BROWSER=true` (repassa o stderr do Chrome para o log).
 
 **A API sobe mas o healthcheck falha**
 Provavelmente a aplicação está em uma porta diferente da que a plataforma espera. O log mostra `Porta: X (PORT=...)`. No Railway, defina o **target port** em *Settings → Networking* com o mesmo valor (ou defina a variável `PORT`).

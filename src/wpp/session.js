@@ -23,6 +23,62 @@ const READY_STATUSES = new Set(['islogged', 'connected', 'inchat', 'chatsavailab
 
 const CLOSED_STATUSES = new Set(['browserclose', 'serverclose', 'autoclose', 'disconnectedmobile']);
 
+/** Argumentos padrão do Chromium usados pelo WPPConnect (com fallback local). */
+let cachedChromiumArgs = null;
+
+function getDefaultChromiumArgs() {
+  if (cachedChromiumArgs) return [...cachedChromiumArgs];
+
+  try {
+    // eslint-disable-next-line import/no-dynamic-require, global-require
+    const config = require('@wppconnect-team/wppconnect/dist/config/puppeteer.config.js');
+    const args = config?.puppeteerConfig?.chromiumArgs;
+    if (Array.isArray(args) && args.length) {
+      cachedChromiumArgs = [...args];
+      return [...cachedChromiumArgs];
+    }
+  } catch {
+    /* usa a lista local abaixo */
+  }
+
+  cachedChromiumArgs = [
+    '--log-level=3',
+    '--no-default-browser-check',
+    '--no-experiments',
+    '--ignore-gpu-blacklist',
+    '--disable-gpu',
+    '--disable-extensions',
+    '--disable-default-apps',
+    '--enable-features=NetworkService',
+    '--disable-webgl',
+    '--disable-infobars',
+    '--window-position=0,0',
+    '--disable-threaded-animation',
+    '--disable-threaded-scrolling',
+    '--disable-in-process-stack-traces',
+    '--disable-histogram-customizer',
+    '--disable-gl-extensions',
+    '--disable-composited-antialiasing',
+    '--disable-canvas-aa',
+    '--disable-3d-apis',
+    '--disable-accelerated-2d-canvas',
+    '--disable-accelerated-jpeg-decoding',
+    '--disable-accelerated-mjpeg-decode',
+    '--disable-app-list-dismiss-on-blur',
+    '--disable-accelerated-video-decode',
+    '--disable-dev-shm-usage',
+    '--autoplay-policy=no-user-gesture-required',
+    '--disable-blink-features=AutomationControlled',
+  ];
+
+  return [...cachedChromiumArgs];
+}
+
+/** Chrome como root (containers) só inicia com --no-sandbox. */
+function isRunningAsRoot() {
+  return process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0;
+}
+
 function resolveCreate() {
   const candidates = [
     wppconnectPackage?.create,
@@ -111,8 +167,15 @@ class WhatsAppSession {
       })
       .catch((error) => {
         if (runId !== this.runId) return null; // falha esperada de uma sessão já abandonada
-        this.lastError = error?.message || String(error);
-        this.logger.error('Falha ao iniciar a sessão do WhatsApp:', error?.stack || this.lastError);
+
+        const message = error?.message || String(error);
+
+        // Ajuda extra quando o navegador não sobe (caso mais comum em container).
+        this.lastError = /Failed to launch the browser process/i.test(message)
+          ? `${message} — dica: em container o Chrome precisa de --no-sandbox; suba com DEBUG_BROWSER=true para ver a saída crua do navegador.`
+          : message;
+
+        this.logger.error('Falha ao iniciar a sessão do WhatsApp:', error?.stack || message);
         this._setState(STATES.ERROR, this.lastError);
         throw error;
       });
@@ -398,13 +461,32 @@ class WhatsAppSession {
       puppeteerOptions.executablePath = wa.chromePath;
     }
 
+    // Sempre passamos a lista explícita de argumentos: assim o --no-sandbox é
+    // garantido quando o processo roda como root (Docker/Railway/Render),
+    // independentemente de variáveis de ambiente que possam sobrescrever o ENV.
+    const browserArgs = getDefaultChromiumArgs();
+    const asRoot = isRunningAsRoot();
+
+    if (asRoot || wa.useInsecureChromiumArgs) {
+      for (const arg of ['--no-sandbox', '--disable-setuid-sandbox']) {
+        if (!browserArgs.includes(arg)) browserArgs.push(arg);
+      }
+
+      if (asRoot) {
+        this.logger.info('Executando como root: adicionando --no-sandbox ao Chrome (obrigatório em container).');
+      }
+    }
+
     const options = {
       session: wa.session,
       // Pasta onde o perfil do navegador / tokens da sessão é persistido.
       folderNameToken: wa.tokensDir,
       headless: wa.headless,
       useChrome: wa.useChrome,
-      useInsecureChromiumArgs: wa.useInsecureChromiumArgs,
+      // Já tratamos os argumentos acima; evita que o WPPConnect acrescente
+      // --ignore-certificate-errors por conta própria.
+      useInsecureChromiumArgs: false,
+      browserArgs,
       logQR: wa.logQR,
       disableWelcome: true,
       updatesLog: false,
