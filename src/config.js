@@ -62,6 +62,8 @@ const config = {
     chromePath: String(process.env.CHROME_PATH || '').trim() || undefined,
     waVersion: String(process.env.WA_VERSION || '').trim() || undefined,
     logQR: toBool(process.env.LOG_QR, true),
+    // Baixa o Chrome for Testing automaticamente quando não há Chrome no sistema.
+    autoInstallChrome: toBool(process.env.AUTO_INSTALL_CHROME, true),
     // Quando true, repassa o stdout/stderr do Chrome para o log da aplicação.
     debugBrowser: toBool(process.env.DEBUG_BROWSER, false),
     autoReconnect: toBool(process.env.AUTO_RECONNECT, true),

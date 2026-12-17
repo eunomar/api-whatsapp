@@ -4,9 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const wppconnectPackage = require('@wppconnect-team/wppconnect');
+const puppeteer = require('puppeteer');
 
 const { AppError, ValidationError } = require('../utils/errors');
 const { sleep, withTimeout } = require('../utils/timeout');
+const {
+  findSystemChrome,
+  installChromeForTesting,
+  findMissingLibraries,
+} = require('../utils/chrome');
 
 const STATES = Object.freeze({
   STOPPED: 'stopped',
@@ -112,6 +118,7 @@ class WhatsAppSession {
     this.reconnectTimer = null;
     this.stopping = false;
     this.runId = 0;
+    this.resolvedChromePath = null;
   }
 
   isConnected() {
@@ -133,7 +140,7 @@ class WhatsAppSession {
 
     const runId = ++this.runId;
 
-    const promise = Promise.resolve()
+    const promise = this._ensureBrowser()
       .then(() => resolveCreate()(this._buildOptions()))
       .then(async (client) => {
         // Sessão parada/reiniciada enquanto o navegador subia: descarta este cliente.
@@ -189,6 +196,62 @@ class WhatsAppSession {
       .catch(() => {});
 
     return promise;
+  }
+
+  /**
+   * Garante um navegador disponível antes de chamar o WPPConnect:
+   *  1) CHROME_PATH informado;
+   *  2) Chrome do sistema (chrome-launcher);
+   *  3) Chrome for Testing já baixado pelo Puppeteer;
+   *  4) baixa o Chrome for Testing compatível (AUTO_INSTALL_CHROME=true).
+   */
+  async _ensureBrowser() {
+    const wa = this.config.whatsapp;
+
+    if (wa.chromePath) {
+      this.resolvedChromePath = wa.chromePath;
+      return;
+    }
+
+    if (wa.useChrome && findSystemChrome()) return; // o WPPConnect acha o Chrome do sistema sozinho
+    if (this.resolvedChromePath) return;
+
+    let executable = null;
+    try {
+      executable = await puppeteer.executablePath();
+    } catch {
+      /* ainda não baixado */
+    }
+
+    if (!executable || !fs.existsSync(executable)) {
+      if (!wa.autoInstallChrome) {
+        this.logger.warn('Nenhum Chrome encontrado e AUTO_INSTALL_CHROME=false.');
+        return;
+      }
+
+      await installChromeForTesting(this.logger);
+      executable = await puppeteer.executablePath();
+    }
+
+    if (!executable || !fs.existsSync(executable)) {
+      throw new AppError('Chrome não encontrado e não foi possível baixá-lo.', {
+        statusCode: 503,
+        code: 'CHROME_NOT_AVAILABLE',
+      });
+    }
+
+    this.resolvedChromePath = executable;
+    this.logger.info(`Usando Chrome for Testing em: ${executable}`);
+
+    const missing = await findMissingLibraries(executable);
+    if (missing.length) {
+      this.logger.error(`Bibliotecas do sistema ausentes para o Chrome: ${missing.join(', ')}`);
+      this.logger.warn(
+        'Instale as dependências (ex.: apt-get install -y libnss3 libatk-bridge2.0-0 libgtk-3-0 libgbm1 ' +
+          'libasound2t64 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libcups2 libxfixes3) ' +
+          'ou use uma imagem Docker com o Chrome.',
+      );
+    }
   }
 
   /** Pergunta ao WhatsApp Web se a sessão está autenticada agora. */
@@ -457,8 +520,9 @@ class WhatsAppSession {
       puppeteerOptions.dumpio = true;
     }
 
-    if (wa.chromePath) {
-      puppeteerOptions.executablePath = wa.chromePath;
+    const chromePath = wa.chromePath || this.resolvedChromePath;
+    if (chromePath) {
+      puppeteerOptions.executablePath = chromePath;
     }
 
     // Sempre passamos a lista explícita de argumentos: assim o --no-sandbox é

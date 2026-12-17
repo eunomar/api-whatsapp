@@ -13,6 +13,7 @@ const { createLogger } = require('./utils/logger');
 const { createAuthMiddleware } = require('./middleware/auth');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { createJsonBodyParser } = require('./middleware/jsonBody');
+const { findSystemChrome } = require('./utils/chrome');
 const { createMessagesRouter } = require('./routes/messages');
 const { createSessionRouter } = require('./routes/session');
 const { WhatsAppSession } = require('./wpp/session');
@@ -59,55 +60,34 @@ function logEnvironment() {
     }
   }
 
-  if (!config.whatsapp.useChrome) {
-    logger.info('USE_CHROME=false — usando o Chromium do Puppeteer.');
+  const systemChrome = config.whatsapp.useChrome
+    ? (config.whatsapp.chromePath || findSystemChrome())
+    : null;
+
+  if (systemChrome) {
+    try {
+      const version = execFileSync(systemChrome, ['--version'], { encoding: 'utf8', timeout: 15_000 });
+      logger.info(`Chrome detectado em "${systemChrome}": ${version.trim()}`);
+    } catch (error) {
+      if (error.code === 'EPERM') {
+        logger.debug(`Não foi possível verificar o Chrome em "${systemChrome}" (ambiente restrito).`);
+      } else {
+        logger.warn(`Chrome encontrado em "${systemChrome}", mas não pôde ser executado: ${error.message}`);
+      }
+    }
     return;
   }
 
-  const candidates = [];
-
-  if (config.whatsapp.chromePath) candidates.push(config.whatsapp.chromePath);
-
-  try {
-    const { Launcher } = require('chrome-launcher');
-    const found = Launcher.getFirstInstallation();
-    if (found) candidates.push(found);
-  } catch {
-    /* chrome-launcher indisponível */
-  }
-
-  candidates.push(
-    ...(process.platform === 'win32'
-      ? ['chrome', 'chrome.exe']
-      : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']),
-  );
-
-  let lastError = null;
-
-  for (const binary of [...new Set(candidates.filter(Boolean))]) {
-    try {
-      const version = execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 15_000 });
-      logger.info(`Chrome detectado em "${binary}": ${version.trim()}`);
-      return;
-    } catch (error) {
-      lastError = { binary, error };
-      // EPERM/restrição de sandbox não indica problema real do Chrome
-      if (error.code === 'EPERM') {
-        logger.debug(`Não foi possível verificar o Chrome em "${binary}" (ambiente restrito).`);
-        return;
-      }
-    }
-  }
-
-  if (lastError) {
-    logger.error(`Não foi possível executar o Chrome: ${lastError.binary} — ${lastError.error.message}`);
-    const detail = String(lastError.error.stderr || '').trim();
-    if (detail) logger.error(`Saída do Chrome: ${detail}`);
+  if (!config.whatsapp.useChrome) {
+    logger.info('USE_CHROME=false — usando o Chromium gerenciado pelo Puppeteer.');
+    return;
   }
 
   logger.warn(
-    'Dica: se a imagem não tiver Chrome, rode com USE_CHROME=false (Chromium do Puppeteer) ' +
-      'ou instale o Chrome. Para ver o erro cru do navegador, use DEBUG_BROWSER=true.',
+    'Chrome do sistema não encontrado. ' +
+      (config.whatsapp.autoInstallChrome
+        ? 'O Chrome for Testing será baixado automaticamente na primeira execução (~150 MB).'
+        : 'AUTO_INSTALL_CHROME=false — instale o Chrome ou defina CHROME_PATH.'),
   );
 }
 

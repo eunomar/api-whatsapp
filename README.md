@@ -302,6 +302,7 @@ Todas as variáveis são opcionais; os valores abaixo são os padrões.
 | `MAX_RECONNECT_ATTEMPTS` | `5` | Tentativas de reconexão |
 | `HEADLESS` | `true` | Navegador sem janela |
 | `USE_CHROME` | `true` | `true` = Chrome do sistema; `false` = Chromium do Puppeteer |
+| `AUTO_INSTALL_CHROME` | `true` | Baixa o Chrome for Testing (~150 MB) quando não há Chrome no sistema (deploy em runtime Node puro, sem Docker) |
 | `CHROME_PATH` | *(vazio)* | Caminho do `chrome.exe`, se não estiver no local padrão |
 | `WA_VERSION` | *(vazio)* | Força uma versão do WhatsApp Web |
 | `LOG_QR` | `true` | Mostra o QR em ASCII no terminal |
@@ -394,6 +395,11 @@ Invoke-RestMethod -Uri "http://localhost:3000/api/messages/send" -Method Post `
 ```
 
 No `cmd.exe`, rode `chcp 65001` antes. Em PowerShell 5.1, JSON inline no `curl.exe` perde as aspas duplas — use arquivo ou `Invoke-RestMethod`.
+
+**Deploy em runtime Node puro (sem Docker) — não há Chrome na imagem**
+Em hosts que apenas rodam `npm start` (ex.: Altare, ou um `git push` sem builder Docker), a aplicação detecta que não existe Chrome no sistema e baixa o Chrome for Testing compatível sozinha (`AUTO_INSTALL_CHROME=true`, padrão). O log mostra `Chrome não encontrado. Baixando Chrome for Testing...` e depois `Usando Chrome for Testing em: ...`.
+
+Se faltarem bibliotecas do sistema para o Chrome rodar, o log lista exatamente quais (via `ldd`) com a sugestão do `apt-get`. O download vai para o cache do Puppeteer (`~/.cache/puppeteer`); em deploy efêmero ele repete a cada novo container — use `PUPPETEER_CACHE_DIR` apontando para um volume para evitar, ou use o `Dockerfile`.
 
 **Chrome não abre em container/Railway: `Failed to launch the browser process: Code: 1`**
 Causa mais comum: rodar como **root** sem `--no-sandbox` (o Chrome sai com código 1). Desde a versão atual isso é detectado e aplicado automaticamente quando o processo roda como root no Linux. O log de inicialização mostra o ambiente:
